@@ -1,6 +1,3 @@
-- 👋 Hi, I’m Aryan Thakur
-- 🌱 I’m currently doing my bachelor's in AIML.
-
 
 
 <!---
