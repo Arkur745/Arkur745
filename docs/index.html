@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aryan's year: the arcade game</title>
+<style>
+  html,body{margin:0;height:100%;background:#0A0F2B;color:#A9B6E3;font:16px/1.5 "Segoe UI",system-ui,sans-serif}
+  body{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px}
+  canvas{width:min(96vw,calc((100vh - 90px)*1.4));image-rendering:pixelated;border:3px solid #2E3B78;touch-action:none}
+  canvas:focus-visible{outline:3px solid #4FE3D0}
+  canvas.tall{width:min(96vw,calc((100dvh - 110px)*.6))}
+  .touch{display:none}@media(pointer:coarse){.touch{display:inline}.keys{display:none}}
+  p{margin:0;padding:0 12px;text-align:center} a{color:#4FE3D0}
+</style>
+<canvas id="c" width="840" height="600" tabindex="0" aria-label="Arcade shooter. Arrow keys move, space fires."></canvas>
+<p>Every invader is a day I was active on GitHub. <span class="keys">Arrow keys to move, space to fire, M to mute.</span><span class="touch">Drag to move and fire.</span> <a href="https://github.com/Arkur745">Back to my profile</a></p>
+<script>
+(async () => {
+  const [data, font] = await Promise.all(["data.json", "font.json"].map(f => fetch(f).then(r => r.json())));
+  const cv = document.getElementById("c"), g = cv.getContext("2d");
+  // Upright screens get a taller board, with the year folded into two rows of six months.
+  const tall = innerHeight > innerWidth, HT = tall ? 1400 : 600, Z = tall ? 1.8 : 1, half = Math.ceil(data.weeks.length/2);
+  cv.height = HT; cv.classList.toggle("tall", tall);
+  const C = {ice:"#F1F5FF", mist:"#A9B6E3", aqua:"#4FE3D0", pink:"#FF6FA8", apricot:"#FFB870", gold:"#FFE27A"};
+  const FOES = [null,
+    ["#6C86FF", ["...XX...","..XXXX..",".X.XX.X.",".XXXXXX.","..X..X..",".X....X."]],
+    [C.aqua, [".X....X.","..XXXX..",".X.XX.X.","XXXXXXXX","X.XXXX.X","..X..X.."]],
+    [C.apricot, ["X..XX..X","X.XXXX.X","XX.XX.XX","XXXXXXXX",".XXXXXX.",".X....X.","X......X"]],
+    [C.pink, ["..XXXX..",".XXXXXX.","XX.XX.XX","XXXXXXXX","XXXXXXXX",".XX..XX.","XX.XX.XX","X......X"]]];
+  const SHIP = ["....X....","...XXX...","...XXX...",".X.XXX.X.","XXXXXXXXX","XXX.X.XXX","XX.....XX"];
+  const MON = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+  const level = n => n < 4 ? 1 : n < 8 ? 2 : n < 14 ? 3 : 4;
+  const art = (rows, x, y, p, col) => { g.fillStyle = col; rows.forEach((r, j) => [...r].forEach((c, i) => c === "X" && g.fillRect(x + i*p, y + j*p, p, p))); };
+  function say(s, x, y, p, col, mid) {
+    s = String(s).toUpperCase(); if (mid) x -= (s.length*6 - 1)*p/2; g.fillStyle = col;
+    [...s].forEach((ch, k) => (font[ch] || font[" "]).forEach((row, j) => { for (let b = 0; b < 5; b++) if (row >> (4-b) & 1) g.fillRect(x + (k*6+b)*p, y + j*p, p, p); }));
+  }
+  let ac, mute = false;
+  function beep(f, d, type = "square") {
+    if (mute || !ac) return;
+    const o = ac.createOscillator(), v = ac.createGain(); o.type = type;
+    o.frequency.setValueAtTime(f, ac.currentTime); o.frequency.exponentialRampToValueAtTime(Math.max(f/3, 30), ac.currentTime + d);
+    v.gain.setValueAtTime(.05, ac.currentTime); v.gain.exponentialRampToValueAtTime(.001, ac.currentTime + d);
+    o.connect(v).connect(ac.destination); o.start(); o.stop(ac.currentTime + d);
+  }
+  const stars = Array.from({length: 70}, () => [Math.random()*840, Math.random()*HT, 1 + Math.random()*2]);
+  const keys = {};
+  let mode = "title", foes, shots, bombs, sparks, x, lives, score, dir, ox, oy, cool, safe, note, drag = false;
+  let hi = 0; try { hi = +localStorage.getItem("hi") || 0; } catch {}
+  function reset() {
+    foes = data.weeks.flatMap((w, i) => w.map(([date, wd, n]) => ({hx: tall ? 66 + i%half*26 : 72 + i*13.2, hy: tall ? 170 + (i < half ? 0 : 300) + wd*40 : 96 + wd*24, n, hp: level(n), lv: level(n), date})));
+    shots = []; bombs = []; sparks = []; x = 420; lives = 3; score = 0; dir = 1; ox = oy = cool = 0; safe = 1.5; note = null;
+  }
+  function start() {
+    try { ac ||= new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch {}
+    if (mode !== "play") { reset(); mode = "play"; }
+  }
+  function end(m) { mode = m; if (score > hi) { hi = score; try { localStorage.setItem("hi", hi); } catch {} } cool = .8; }
+  function update(dt) {
+    stars.forEach(s => { s[1] += s[2]*18*dt; if (s[1] > HT) s[1] = 0; });
+    cool -= dt;
+    if (mode !== "play") return;
+    safe -= dt;
+    x += ((keys.ArrowRight || keys.KeyD ? 1 : 0) - (keys.ArrowLeft || keys.KeyA ? 1 : 0))*430*dt;
+    x = Math.max(24, Math.min(816, x));
+    if ((keys.Space || drag) && cool <= 0) { shots.push({x, y: HT - 68}); cool = .14; beep(900, .08); }
+    const left = foes.length / 40;
+    ox += dir*Z*(16 + 40/(1 + left))*dt;
+    const lo = Math.min(...foes.map(f => f.hx)) + ox, up = Math.max(...foes.map(f => f.hx)) + ox;
+    if (lo < 20 && dir < 0 || up > 820 && dir > 0) { dir *= -1; oy += 8*Z; }
+    shots.forEach(s => s.y -= 620*Z*dt); bombs.forEach(b => b.y += b.v*dt);
+    if (Math.random() < dt*(.5 + foes.length/110)) { const f = foes[Math.random()*foes.length | 0]; bombs.push({x: f.hx + ox, y: f.hy + oy + 10, v: (170 + f.lv*30)*Z}); }
+    for (const s of shots) for (const f of foes) if (!s.dead && f.hp > 0 && Math.abs(s.x - f.hx - ox) < 11*Z && Math.abs(s.y - f.hy - oy) < 11*Z) {
+      s.dead = true;
+      if (--f.hp) { beep(300, .05); continue; }
+      score += f.n; note = {f, t: 1.6}; beep(180, .2, "sawtooth");
+      for (let k = 0; k < 8; k++) sparks.push({x: s.x, y: s.y, a: Math.random()*6.3, v: 40 + Math.random()*110, t: .4, c: FOES[f.lv][0]});
+    }
+    for (const b of bombs) if (safe <= 0 && Math.abs(b.x - x) < 15*Z && Math.abs(b.y - HT + 54) < 12*Z) {
+      b.dead = true; safe = 1.5; lives--; beep(110, .5, "sawtooth");
+      for (let k = 0; k < 20; k++) sparks.push({x, y: HT - 54, a: Math.random()*6.3, v: 60 + Math.random()*160, t: .6, c: C.ice});
+    }
+    sparks.forEach(p => { p.x += Math.cos(p.a)*p.v*dt; p.y += Math.sin(p.a)*p.v*dt; p.t -= dt; });
+    shots = shots.filter(s => !s.dead && s.y > 60); bombs = bombs.filter(b => !b.dead && b.y < HT - 30);
+    foes = foes.filter(f => f.hp > 0); sparks = sparks.filter(p => p.t > 0);
+    if (note && (note.t -= dt) <= 0) note = null;
+    if (!foes.length) return end("won");
+    if (lives <= 0 || foes.some(f => f.hy + oy > HT - 95*Z)) end("lost");
+  }
+  function draw() {
+    g.fillStyle = "#0A0F2B"; g.fillRect(0, 0, 840, HT);
+    stars.forEach(([a, b, s]) => { g.fillStyle = "#3B4A96"; g.fillRect(a, b, s, s); });
+    foes.forEach(f => art(FOES[f.lv][1], f.hx + ox - 6*Z, f.hy + oy - 6*Z, 1.5*Z, FOES[f.lv][0]));
+    g.fillStyle = C.gold; shots.forEach(s => g.fillRect(s.x - 1.5*Z, s.y - 6*Z, 3*Z, 12*Z));
+    g.fillStyle = C.pink; bombs.forEach(b => g.fillRect(b.x - 2*Z, b.y - 5*Z, 4*Z, 10*Z));
+    sparks.forEach(p => { g.fillStyle = p.c; g.fillRect(p.x - 2, p.y - 2, 4, 4); });
+    if (lives > 0 && (safe <= 0 || mode !== "play" || Math.floor(safe*10) % 2)) art(SHIP, x - 13.5*Z, HT - 43 - 21*Z, 3*Z, C.ice);
+    g.fillStyle = C.aqua; g.fillRect(20, HT - 40, 800, 3);
+    say("Score", 24, 18, 2*Z, C.pink); say(String(score).padStart(4, "0"), 24, 18 + 20*Z, 3.4*Z, C.ice);
+    say("Best", 420, 18, 2*Z, C.pink, 1); say(String(hi).padStart(4, "0"), 420, 18 + 20*Z, 3.4*Z, C.ice, 1);
+    const lx = 820 - 72*Z; say("Lives", lx, 18, 2*Z, C.pink); for (let k = 0; k < lives; k++) art(SHIP, lx + k*24*Z, 18 + 22*Z, 2*Z, C.ice);
+    if (note) { const [, m, d] = note.f.date.split("-"); say(`${+d} ${MON[m-1]}: ${note.f.n} ${note.f.n > 1 ? "contributions" : "contribution"}`, 420, HT - 28, tall ? 3.2 : 2, C.gold, 1); }
+    const card = (a, b, col) => { g.fillStyle = "#0A0F2BE0"; const y = tall ? 860 : 290; g.fillRect(tall ? 20 : 120, y, tall ? 800 : 600, 160); say(a, 420, y + 26, tall ? 8 : 6, col, 1); say(b, 420, y + 108, tall ? 3.4 : 2.4, C.ice, 1); };
+    if (mode === "title") card("Clear my year", matchMedia("(pointer:coarse)").matches ? "Tap to start" : "Press space to start", C.aqua);
+    if (mode === "won") card("Year cleared!", `All ${score} contributions. Tap to replay`, C.gold);
+    if (mode === "lost") card("Game over", `You got ${score} of ${data.total}. Tap to retry`, C.pink);
+  }
+  addEventListener("keydown", e => {
+    if (["Space", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault();
+    if (e.code === "KeyM" && !e.repeat) mute = !mute;
+    if (e.code === "Space" && !e.repeat && mode !== "play" && cool <= 0) start();
+    keys[e.code] = true;
+  });
+  addEventListener("keyup", e => keys[e.code] = false);
+  addEventListener("blur", () => { for (const k in keys) keys[k] = false; drag = false; });
+  const aim = e => { const r = cv.getBoundingClientRect(); x = (e.clientX - r.left)/r.width*840; };
+  cv.addEventListener("pointerdown", e => { cv.setPointerCapture(e.pointerId); if (mode !== "play") { if (cool <= 0) start(); } aim(e); drag = mode === "play"; });
+  cv.addEventListener("pointermove", e => drag && aim(e));
+  for (const n of ["pointerup", "pointercancel"]) cv.addEventListener(n, () => drag = false);
+  reset(); lives = 3;
+  let last = performance.now();
+  requestAnimationFrame(function loop(now) { update(Math.min((now - last)/1000, .05)); last = now; draw(); requestAnimationFrame(loop); });
+})();
+</script>
+</html>
