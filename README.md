@@ -23,10 +23,6 @@ I'm Aryan Thakur. I'm interested in applied AI and what you can build with it: a
 
 Model Surgeon and Algomon are private while I work on them, and will open up later.
 
-Two you can open today:
-- **[OpenPersona](https://github.com/Arkur745/OpenPersona)**: an AI companion you can talk to, by voice or text, that runs on your own machine.
-- **[Mandate Retry](https://github.com/Arkur745/mandate-retry-orchestrator)**: works out why a recurring payment failed, then plans when to retry it, or whether to retry at all.
-
 ## Tools I use
 
 Click a logo to see a project where I used it.
